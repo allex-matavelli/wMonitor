@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português**
 
-Widget de mesa para **Windows** e **Ubuntu**, sempre no topo, que mostra o uso da máquina e quanto ainda resta das cotas das ferramentas de IA: **GitHub Copilot, ChatGPT/Codex, Claude Code, Antigravity e OpenRouter**. Cada conta tem um farol (verde, amarelo, vermelho) e a hora da próxima renovação.
+Widget de mesa para **Windows** e **Ubuntu**, sempre no topo, que mostra o uso da máquina (e a bateria, em notebooks) e quanto ainda resta das cotas das ferramentas de IA: **GitHub Copilot, ChatGPT/Codex, Claude Code, Antigravity e OpenRouter**. Cada conta tem um farol (verde, amarelo, vermelho) e a hora da próxima renovação.
 
 <p align="center">
   <img src="docs/img/completo.png" alt="Visão completa do widget" width="300">
@@ -13,6 +13,12 @@ Trabalha com uma tela só? O **modo compacto** troca a janela por uma fileira de
 <p align="center">
   <img src="docs/img/compacto.png" alt="Modo compacto" width="420"><br>
   <img src="docs/img/balao.png" alt="Detalhes ao passar o mouse" width="230">
+</p>
+
+Em notebook a bateria aparece também. Carregando, um brilho corre pela barra e o anel enche por trás do número; passe o mouse para ver quanto falta para carregar (ou, fora da tomada, quanto ainda dura):
+
+<p align="center">
+  <img src="docs/img/bateria.png" alt="Detalhes da bateria ao passar o mouse" width="210">
 </p>
 
 > As imagens usam dados fictícios.
@@ -64,6 +70,7 @@ Para atualizar, instale a versão nova por cima da antiga. As configurações s�
 | Item | Detalhe | Login lido de |
 |---|---|---|
 | CPU, RAM | uso atual, a cada 2 s | — |
+| Bateria | só em notebook: carga, efeito de carregamento, tempo estimado até carregar ou até acabar, potência em watts, carga em Wh e saúde, quando informada. Cores invertidas: vermelho até 15 %, amarelo até 30 % | — |
 | Discos | espaço usado em cada disco fixo (Windows) ou montado (Ubuntu) | — |
 | WSL | memória da VM do WSL, só quando ele está rodando (Windows) | — |
 | Copilot | cota premium do mês, chat e completions, data de renovação | app GitHub Copilot ou git (Windows); Copilot CLI, `gh` ou git (Ubuntu) |
@@ -87,6 +94,8 @@ Os detalhes de cada conta estão nos guias que vão no zip: [Windows](windows/LE
 | Windows: a instalação falha falando em "política de execução" | A máquina só aceita scripts assinados (política AllSigned). Fale com a sua TI. |
 | Aviso do antivírus | A versão Windows é PowerShell puro de propósito, porque executáveis não assinados costumam ser bloqueados. Se mesmo assim o antivírus reclamar, peça à TI para revisar os scripts. |
 | Uma linha diz "sem resposta" | O serviço não respondeu; o widget tenta de novo em 30 segundos. |
+| A bateria diz "calculando o tempo…" | A estimativa precisa de algumas leituras logo depois de ligar ou tirar da tomada; espere cerca de um minuto. |
+| A bateria diz "Na tomada · sem carregar" abaixo de 100 % | O limite de carga do fabricante está ligado (ex.: modo conservação da Lenovo). É normal e protege a bateria. |
 
 A última consulta fica salva para diagnóstico em `%APPDATA%\MonitorWidget\status.json` (Windows) ou `~/.config/monitor-widget/status.json` (Ubuntu).
 
@@ -116,7 +125,7 @@ Mais em [SECURITY.md](SECURITY.md).
 | `fontScale` | `1.0` | Zoom de texto e elementos (0,8 a 2,0) |
 | `width` | `236` | Largura do conteúdo em pixels (200 a 480) |
 | `compact`, `compactVertical` | `false`, `false` | Modo compacto, e anéis em coluna em vez de linha |
-| `show.<item>` | `true` | Mostra ou esconde `cpu`, `ram`, `disk`, `wsl`, `copilot`, `gpt`, `claude`, `antigravity`, `openrouter`. Conta escondida nem é consultada |
+| `show.<item>` | `true` | Mostra ou esconde `cpu`, `ram`, `battery`, `disk`, `wsl`, `copilot`, `gpt`, `claude`, `antigravity`, `openrouter`. Conta escondida nem é consultada |
 | `copilot.enabled` | `false` | Liga o Copilot |
 | `copilot.source` | `"app"` | Windows: `"app"` = login do app GitHub Copilot, `"git"` = login do GitHub guardado pelo git |
 | `antigravity.enabled` | `true` | Desliga o Antigravity sem desmarcá-lo |
@@ -161,7 +170,8 @@ Ganchos de teste (variáveis de ambiente):
 | `MW_CFGDIR` | (Windows) usa outra pasta de configuração, sem mexer na sua |
 | `XDG_CONFIG_HOME` | (Ubuntu) idem |
 | `MW_MOCK_AI` | lê as contas de um JSON em vez de consultar os serviços, ex.: `scripts/exemplo-contas.json` |
-| `MW_SNAP_TIP` | (Windows, com `-Snapshot`) salva também o balão de um anel, ex.: `ai:Antigravity` |
+| `MW_MOCK_BATTERY` | lê a bateria de um JSON, ex.: `scripts/exemplo-bateria.json` (carregando); `{"present": false}` simula um desktop |
+| `MW_SNAP_TIP` | (Windows, com `-Snapshot`) salva também o balão de um anel, ex.: `ai:Antigravity` ou `battery` |
 | `MW_SNAP_MENU` | (Ubuntu, com `--snapshot`) salva também o menu aberto |
 
 Convenções de arquivos, garantidas pelo `.gitattributes` e conferidas pelo build:

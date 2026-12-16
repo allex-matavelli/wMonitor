@@ -1,4 +1,4 @@
-﻿# Monitor Widget 1.0 - CPU, RAM, disco, WSL e farol de uso de Copilot / GPT / Claude / Antigravity / OpenRouter.
+﻿# Monitor Widget 1.1 - CPU, RAM, bateria, disco, WSL e farol de uso de Copilot / GPT / Claude / Antigravity / OpenRouter.
 # Roda no PowerShell 7 (pwsh) ou no Windows PowerShell 5.1 que ja vem no Windows.
 # Uso:  powershell -WindowStyle Hidden -File widget.ps1      (-Once imprime os dados e sai)
 param([switch]$Once, [string]$Snapshot)   # -Snapshot arquivo.png: salva imagem do widget apos 10s e sai
@@ -22,7 +22,7 @@ $defaults = [ordered]@{
     width = 236                                                 # largura do conteudo em px (200 a 480)
     compact = $false                                            # modo compacto: aneis com percentual
     compactVertical = $false                                    # aneis em coluna em vez de linha
-    show = [ordered]@{ cpu = $true; ram = $true; disk = $true; wsl = $true; copilot = $true; gpt = $true; claude = $true; antigravity = $true; openrouter = $true }
+    show = [ordered]@{ cpu = $true; ram = $true; battery = $true; disk = $true; wsl = $true; copilot = $true; gpt = $true; claude = $true; antigravity = $true; openrouter = $true }
 }
 if (-not (Test-Path $cfgPath)) { $defaults | ConvertTo-Json -Depth 4 | Set-Content $cfgPath -Encoding utf8 }
 $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
@@ -33,7 +33,7 @@ foreach ($k in $defaults.Keys) {
 foreach ($k in $defaults.show.Keys) { if ($null -eq $cfg.show.$k) { $cfg.show | Add-Member -NotePropertyName $k -NotePropertyValue $true -Force } }
 
 if ($Once) {
-    @{ wsl = Get-WslInfo; ai = Get-AllAiUsage $cfg @{} } | ConvertTo-Json -Depth 6
+    @{ wsl = Get-WslInfo; battery = Get-BatteryInfo; ai = Get-AllAiUsage $cfg @{} } | ConvertTo-Json -Depth 6
     return
 }
 
@@ -65,7 +65,7 @@ public static class SysMon {
 '@
 
 # ---------------------------------------------------------------- thread de fundo (WSL + contas)
-$state = [hashtable]::Synchronized(@{ stop = $false; refresh = $true; ver = 0; ai = @(); wsl = @{ running = $false }; aiAt = $null })
+$state = [hashtable]::Synchronized(@{ stop = $false; refresh = $true; ver = 0; ai = @(); wsl = @{ running = $false }; aiAt = $null; battery = $null; batRefresh = $false })
 $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
 $rs.SessionStateProxy.SetVariable('state', $state)
 $rs.SessionStateProxy.SetVariable('cfg', $cfg)
@@ -80,11 +80,13 @@ $worker = [powershell]::Create(); $worker.Runspace = $rs
     $nextAt = [datetime]::MinValue
     while (-not $state.stop) {
         if ($tick % 10 -eq 0) { try { $state.wsl = Get-WslInfo } catch {} }
+        # bateria: potencia e capacidade para o balao; le na hora quando o carregador e ligado ou desligado
+        if ($tick % 10 -eq 0 -or $state.batRefresh) { $state.batRefresh = $false; try { $state.battery = Get-BatteryInfo } catch {} }
         if ($state.refresh -or ([datetime]::UtcNow -ge $nextAt)) {
             $state.refresh = $false; $failed = $true
             try {
                 # MW_MOCK_AI=arquivo.json (testes): contas lidas do arquivo, sem consultar os servicos
-                $rows = if ($env:MW_MOCK_AI) { @((Get-Content $env:MW_MOCK_AI -Raw | ConvertFrom-Json).rows) } else { @(Get-AllAiUsage $cfg $cache) }
+                $rows = if ($env:MW_MOCK_AI) { @((Get-Content $env:MW_MOCK_AI -Raw -Encoding UTF8 | ConvertFrom-Json).rows) } else { @(Get-AllAiUsage $cfg $cache) }
                 $failed = [bool]($rows | Where-Object { $_.failed })
                 $state.ai = $rows; $state.aiAt = Get-Date; $state.ver++
                 # estado da ultima consulta, para diagnostico
@@ -120,6 +122,24 @@ $workerHandle = $worker.BeginInvoke()
         <ProgressBar x:Name="MemBar" Grid.Column="1" Height="6" BorderThickness="0" Background="#2E333D" VerticalAlignment="Center"/>
         <TextBlock x:Name="MemTxt" Grid.Column="2" TextAlignment="Right"/>
       </Grid>
+      <Grid x:Name="BatRow" Margin="0,1" Visibility="Collapsed">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+        <TextBlock Text="BAT" Foreground="#9AA3B2"/>
+        <Grid Grid.Column="1" Height="6" VerticalAlignment="Center">
+          <ProgressBar x:Name="BatBar" BorderThickness="0" Background="#2E333D"/>
+          <Border x:Name="BatGlowBox" HorizontalAlignment="Left" ClipToBounds="True" Visibility="Collapsed">
+            <Rectangle x:Name="BatGlow" Width="36" HorizontalAlignment="Left">
+              <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#B0FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                </LinearGradientBrush>
+              </Rectangle.Fill>
+              <Rectangle.RenderTransform><TranslateTransform/></Rectangle.RenderTransform>
+            </Rectangle>
+          </Border>
+        </Grid>
+        <TextBlock x:Name="BatTxt" Grid.Column="2" TextAlignment="Right"/>
+      </Grid>
       <StackPanel x:Name="DiskPanel"/>
       <Grid x:Name="WslRow" Margin="0,1" Visibility="Collapsed">
         <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
@@ -142,7 +162,7 @@ $workerHandle = $worker.BeginInvoke()
 </Window>
 '@
 $win = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($xaml))
-$ui = @{}; foreach ($n in 'Root', 'Body', 'CpuRow', 'CpuBar', 'CpuTxt', 'MemRow', 'MemBar', 'MemTxt', 'DiskPanel', 'WslRow', 'WslBar', 'WslTxt', 'Sep', 'AiPanel', 'Dots', 'Foot', 'Compact') { $ui[$n] = $win.FindName($n) }
+$ui = @{}; foreach ($n in 'Root', 'Body', 'CpuRow', 'CpuBar', 'CpuTxt', 'MemRow', 'MemBar', 'MemTxt', 'BatRow', 'BatBar', 'BatGlowBox', 'BatGlow', 'BatTxt', 'DiskPanel', 'WslRow', 'WslBar', 'WslTxt', 'Sep', 'AiPanel', 'Dots', 'Foot', 'Compact') { $ui[$n] = $win.FindName($n) }
 
 $bc = [System.Windows.Media.BrushConverter]::new()
 function Brush($hex) { $bc.ConvertFromString($hex) }
@@ -227,7 +247,7 @@ $widthItems = @(
 foreach ($mi in $widthItems) { [void]$menu.Items.Add($mi) }
 Add-Sep
 $showMenu = [System.Windows.Controls.MenuItem]::new(); $showMenu.Header = 'Mostrar'
-foreach ($o in @(@('cpu', 'CPU'), @('ram', 'RAM'), @('disk', 'Disco'), @('wsl', 'WSL'), @('copilot', 'Copilot (login do app GitHub Copilot)'),
+foreach ($o in @(@('cpu', 'CPU'), @('ram', 'RAM'), @('battery', 'Bateria (se houver)'), @('disk', 'Disco'), @('wsl', 'WSL'), @('copilot', 'Copilot (login do app GitHub Copilot)'),
                  @('gpt', 'GPT (Codex)'), @('claude', 'Claude (Claude Code)'), @('antigravity', 'Antigravity (agy)'), @('openrouter', 'OpenRouter (OPENROUTER_API_KEY)'))) {
     $key = $o[0]
     $checked = if ($key -eq 'copilot') { (Test-Show 'copilot') -and [bool]$cfg.copilot.enabled } elseif ($key -eq 'antigravity') { (Test-Show 'antigravity') -and $cfg.antigravity.enabled -ne $false } else { Test-Show $key }
@@ -308,6 +328,31 @@ $script:diskInfo = @()
 Apply-Visibility
 Update-Disks
 
+# ---------------------------------------------------------------- bateria (so em equipamento com bateria)
+# Estado rapido a cada 2 s; potencia, capacidade e tempo ate carregar vem da thread de fundo.
+$script:bat = $null; $script:batGlowSig = ''; $script:batCharging = $null
+function Update-Battery {
+    $q = if (Test-Show 'battery') { Get-BatteryInfo -Quick } else { $null }
+    if (-not $q -or -not $q.present) { $ui.BatRow.Visibility = 'Collapsed'; $script:bat = $null; return }
+    $b = $q.Clone()
+    if ($script:batCharging -ne $b.charging) { $script:batCharging = $b.charging; $state.batRefresh = $true }   # carregador ligado/desligado
+    $d = $state.battery
+    if ($d -and $d.present -and $d.charging -eq $b.charging) { foreach ($k in 'watts', 'nowWh', 'fullWh', 'healthPct', 'toFullSec') { $b[$k] = $d[$k] } }
+    $script:bat = $b
+    $ui.BatRow.Visibility = 'Visible'
+    $ui.BatBar.Value = [double]$b.pct; $ui.BatBar.Foreground = Brush (Get-BatteryColor $b.pct)
+    $ui.BatTxt.Text = Get-BatteryShort $b
+    $ui.BatRow.ToolTip = (@(Get-BatteryLines $b) -join "`n")
+    $fw = [math]::Max(0.0, $ui.BatBar.ActualWidth * [double]$b.pct / 100)
+    $on = [bool]$b.charging -and -not $cfg.compact
+    $sig = "$on|$([int]$fw)"
+    if ($sig -ne $script:batGlowSig) {
+        $script:batGlowSig = $sig; $ui.BatGlowBox.Width = $fw
+        $ui.BatGlowBox.Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' })
+        Set-Glow $ui.BatGlow.RenderTransform ([System.Windows.Media.TranslateTransform]::XProperty) -36 $fw $on
+    }
+}
+
 function Update-Ai {
     $ui.AiPanel.Children.Clear()
     foreach ($r in $state.ai) {
@@ -353,13 +398,32 @@ function Set-Arc($path, $pct) {
     [void]$fig.Segments.Add([System.Windows.Media.ArcSegment]::new($end, [System.Windows.Size]::new($r, $r), 0, ($p -gt 50), 'Clockwise', $true))
     $geo = [System.Windows.Media.PathGeometry]::new(); [void]$geo.Figures.Add($fig); $path.Data = $geo
 }
+# Efeito de carga: um brilho que corre pela barra ou sobe pelo anel, em loop, so enquanto carrega.
+# A animacao e do proprio WPF e nao passa pelo timer do widget.
+function Set-Glow($tt, $prop, [double]$from, [double]$to, [bool]$on) {
+    if ($on) {
+        $a = [System.Windows.Media.Animation.DoubleAnimation]::new($from, $to, [System.Windows.Duration]::new([timespan]::FromSeconds(1.8)))
+        $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $tt.BeginAnimation($prop, $a)
+    } else { $tt.BeginAnimation($prop, $null) }
+}
+$ringIn = $ringD - 2 * $ringT - 2       # diametro do interior do anel
 function New-Ring {
     $cell = [System.Windows.Controls.StackPanel]::new(); $cell.Margin = '3,1,3,1'; $cell.Background = Brush 'Transparent'
     $g = [System.Windows.Controls.Grid]::new(); $g.Width = $ringD; $g.Height = $ringD; $g.HorizontalAlignment = 'Center'
     $track = [System.Windows.Shapes.Ellipse]::new(); $track.Stroke = Brush '#2E333D'; $track.StrokeThickness = $ringT
+    # "liquido" da bateria carregando: enche o interior ate a altura da carga, com um brilho subindo
+    $liq = [System.Windows.Controls.Grid]::new(); $liq.Width = $ringIn; $liq.Height = $ringIn; $liq.HorizontalAlignment = 'Center'; $liq.VerticalAlignment = 'Center'; $liq.Visibility = 'Collapsed'
+    $liq.Clip = [System.Windows.Media.EllipseGeometry]::new([System.Windows.Point]::new($ringIn / 2, $ringIn / 2), $ringIn / 2, $ringIn / 2)
+    $fill = [System.Windows.Controls.Grid]::new(); $fill.VerticalAlignment = 'Bottom'; $fill.ClipToBounds = $true; $fill.Background = Brush '#4D34D399'
+    $shine = [System.Windows.Shapes.Rectangle]::new(); $shine.Height = 9; $shine.VerticalAlignment = 'Top'
+    $sb = [System.Windows.Media.LinearGradientBrush]::new(); $sb.StartPoint = '0,0'; $sb.EndPoint = '0,1'
+    foreach ($gs in @(@('#0034D399', 0), @('#9934D399', 0.5), @('#0034D399', 1))) { $sb.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.ColorConverter]::ConvertFromString($gs[0]), $gs[1])) }
+    $shine.Fill = $sb; $shineT = [System.Windows.Media.TranslateTransform]::new(); $shine.RenderTransform = $shineT
+    [void]$fill.Children.Add($shine); [void]$liq.Children.Add($fill)
     $arc = [System.Windows.Shapes.Path]::new(); $arc.StrokeThickness = $ringT; $arc.StrokeStartLineCap = 'Round'; $arc.StrokeEndLineCap = 'Round'
     $num = [System.Windows.Controls.TextBlock]::new(); $num.FontSize = 11.5; $num.FontWeight = 'SemiBold'; $num.HorizontalAlignment = 'Center'; $num.VerticalAlignment = 'Center'
-    [void]$g.Children.Add($track); [void]$g.Children.Add($arc); [void]$g.Children.Add($num)
+    [void]$g.Children.Add($track); [void]$g.Children.Add($liq); [void]$g.Children.Add($arc); [void]$g.Children.Add($num)
     $lb = [System.Windows.Controls.TextBlock]::new(); $lb.FontSize = 9.5; $lb.Foreground = Brush '#9AA3B2'; $lb.HorizontalAlignment = 'Center'; $lb.Margin = '0,2,0,0'
     [void]$cell.Children.Add($g); [void]$cell.Children.Add($lb)
     $tip = [System.Windows.Controls.ToolTip]::new(); $tip.Background = Brush '#23262E'; $tip.BorderBrush = Brush '#33FFFFFF'; $tip.Foreground = Brush '#E6E9EF'; $tip.Padding = '9,6,9,6'
@@ -367,7 +431,7 @@ function New-Ring {
     $cell.ToolTip = $tip
     [System.Windows.Controls.ToolTipService]::SetInitialShowDelay($cell, 150)
     [System.Windows.Controls.ToolTipService]::SetShowDuration($cell, 600000)
-    return @{ cell = $cell; arc = $arc; num = $num; label = $lb; tipBox = $tipBox; sig = '' }
+    return @{ cell = $cell; arc = $arc; num = $num; label = $lb; tipBox = $tipBox; sig = ''; liq = $liq; fill = $fill; shineT = $shineT; glow = '' }
 }
 # it: key, label, pct, color, title, plan, lines, foot
 function Set-Ring($ring, $it) {
@@ -376,7 +440,14 @@ function Set-Ring($ring, $it) {
     $ring.num.Text = if ($null -ne $it.pct) { '{0:0}' -f $it.pct } else { '—' }
     $ring.num.Foreground = Brush $(if ($null -ne $it.pct) { '#E6E9EF' } else { '#6B7280' })
     $ring.label.Text = $it.label
-    $sig = "$($it.title)|$($it.plan)|$($it.pct)|$($it.color)|$(@($it.lines) -join '|')|$($it.foot)|$($cfg.fontScale)"
+    $on = [bool]$it.charging
+    $lh = if ($on) { $ringIn * [math]::Max(0.1, [math]::Min(1.0, [double]$it.pct / 100)) } else { 0 }
+    $gsig = "$on|$([int]$lh)"
+    if ($gsig -ne $ring.glow) {
+        $ring.glow = $gsig; $ring.liq.Visibility = $(if ($on) { 'Visible' } else { 'Collapsed' }); $ring.fill.Height = [math]::Max(1, $lh)
+        Set-Glow $ring.shineT ([System.Windows.Media.TranslateTransform]::YProperty) $lh -9 $on
+    }
+    $sig ="$($it.title)|$($it.plan)|$($it.pct)|$($it.color)|$(@($it.lines) -join '|')|$($it.foot)|$($cfg.fontScale)"
     if ($sig -eq $ring.sig) { return }
     $ring.sig = $sig; $box = $ring.tipBox; $box.Children.Clear()
     $s = [double]$cfg.fontScale; $box.LayoutTransform = [System.Windows.Media.ScaleTransform]::new($s, $s)
@@ -400,6 +471,11 @@ function Get-CompactItems {
     $sy = $script:sys; $items = @()
     if (Test-Show 'cpu') { $items += @{ key = 'cpu'; label = 'CPU'; pct = $sy.cpu; color = (LevelColor $sy.cpu); title = 'CPU'; lines = @('{0:0}% em uso' -f $sy.cpu) } }
     if (Test-Show 'ram') { $items += @{ key = 'ram'; label = 'RAM'; pct = $sy.mp; color = (LevelColor $sy.mp); title = 'RAM'; lines = @('{0:0.0} de {1:0} GB em uso' -f $sy.memU, $sy.memT) } }
+    $b = $script:bat
+    if ($b) {
+        $items += @{ key = 'battery'; label = $(if ($b.charging) { '⚡Bat.' } else { 'Bat.' }); pct = [double]$b.pct; color = (Get-BatteryColor $b.pct)
+                     title = 'Bateria'; lines = @(Get-BatteryLines $b); charging = [bool]$b.charging }
+    }
     if (Test-Show 'disk') {
         foreach ($d in $script:diskInfo) {
             $t = if ($d.label) { "$($d.name) $($d.label)" } else { $d.name }
@@ -476,6 +552,7 @@ $timer.Add_Tick({
         } else { $ui.WslRow.Visibility = 'Collapsed' }
         $script:sys = @{ cpu = $cpu; memU = $m[1]; memT = $m[0]; mp = $mp
                          wsl = $(if ($vm) { @{ gb = $gb; pct = 100 * $gb / $m[0]; distros = $w.distros } } else { $null }) }
+        try { Update-Battery } catch {}
 
         if ($state.ver -ne $script:seen) { $script:seen = $state.ver; Update-Ai } else { Update-Compact }
     } catch {}

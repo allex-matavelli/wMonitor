@@ -2,7 +2,13 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [1.1.0] - 2026-12-16
+
+### Adicionado
+- Bateria, em notebooks (Windows e Ubuntu): linha `BAT` e anel `Bat.` com o percentual, em cores de farol invertido (vermelho até 15 %, amarelo até 30 %).
+- Efeito de carga com o carregador ligado: brilho correndo na barra e, no modo compacto, o interior do anel enchendo até a altura da carga.
+- Balão com o tempo estimado até carregar ou até acabar, a potência em watts, a carga em Wh e a saúde da bateria (quando o equipamento informa).
+- "Mostrar > Bateria" no menu e o gancho de teste `MW_MOCK_BATTERY`.
 
 ### Melhorado
 - Claude: quando o login do Claude Code atinge o prazo máximo e é encerrado, o widget diz "login venceu (prazo máximo) — rode: claude auth login" em vez de "sem login".
@@ -26,4 +32,5 @@ Primeira versão pública.
 - Copilot lido do Copilot CLI, inclusive com o token no chaveiro do sistema.
 - Modo compacto funciona sem `python3-gi-cairo`, com anéis inteiros na cor do farol.
 
+[1.1.0]: https://github.com/allex-matavelli/wMonitor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/allex-matavelli/wMonitor/releases/tag/v1.0.0

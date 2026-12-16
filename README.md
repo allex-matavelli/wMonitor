@@ -2,7 +2,7 @@
 
 **English** | [Português](README.pt-BR.md)
 
-A small always-on-top desktop widget for **Windows** and **Ubuntu** that shows your machine's load and how much is left of your AI tool quotas: **GitHub Copilot, ChatGPT/Codex, Claude Code, Antigravity and OpenRouter**. Each account gets a traffic light (green, yellow, red) and the time of its next reset.
+A small always-on-top desktop widget for **Windows** and **Ubuntu** that shows your machine's load (and battery, on laptops) and how much is left of your AI tool quotas: **GitHub Copilot, ChatGPT/Codex, Claude Code, Antigravity and OpenRouter**. Each account gets a traffic light (green, yellow, red) and the time of its next reset.
 
 <p align="center">
   <img src="docs/img/completo.png" alt="Full view of the widget" width="300">
@@ -13,6 +13,12 @@ Working on a single screen? **Compact mode** turns the window into a row of ring
 <p align="center">
   <img src="docs/img/compacto.png" alt="Compact mode" width="420"><br>
   <img src="docs/img/balao.png" alt="Details on hover" width="230">
+</p>
+
+On a laptop the battery shows up too. While charging, a glow runs along the bar and the ring fills up behind the number; hover it for the time left to full (or, unplugged, until empty):
+
+<p align="center">
+  <img src="docs/img/bateria.png" alt="Battery details on hover" width="210">
 </p>
 
 > Screenshots use made-up data. The widget interface and the guides bundled in the downloads (`LEIAME.txt`) are in Portuguese.
@@ -64,6 +70,7 @@ To update, install the new version over the old one. Your settings are kept.
 | Item | Details | Login read from |
 |---|---|---|
 | CPU, RAM | current load, every 2 s | — |
+| Battery | laptops only: charge, charging effect, estimated time to full or until empty, power in watts, energy in Wh, health when available. Colors are reversed: red up to 15 %, yellow up to 30 % | — |
 | Disks | used space per fixed (Windows) or mounted (Ubuntu) disk | — |
 | WSL | memory used by the WSL VM, only while it runs (Windows) | — |
 | Copilot | monthly premium quota, chat and completions, reset date | Copilot app or git (Windows); Copilot CLI, `gh` or git (Ubuntu) |
@@ -87,6 +94,8 @@ Per-account details are in the bundled guides: [Windows](windows/LEIAME.txt) · 
 | Windows: install fails mentioning "execution policy" | The machine only accepts signed scripts (AllSigned policy). Talk to your IT team. |
 | Antivirus warning | The Windows version is plain PowerShell on purpose, because unsigned executables are often blocked. If your antivirus still flags it, ask your IT team to review the scripts. |
 | A row says "sem resposta" | The service did not answer; the widget retries in 30 seconds. |
+| Battery says "calculando o tempo…" | The estimate needs a few readings right after plugging or unplugging; wait about a minute. |
+| Battery says "Na tomada · sem carregar" below 100 % | The manufacturer's charge limit is on (e.g. Lenovo conservation mode). This is normal and protects the battery. |
 
 The last query result is saved for diagnostics in `%APPDATA%\MonitorWidget\status.json` (Windows) or `~/.config/monitor-widget/status.json` (Ubuntu).
 
@@ -116,7 +125,7 @@ More in [SECURITY.md](SECURITY.md).
 | `fontScale` | `1.0` | Zoom for text and elements (0.8 to 2.0) |
 | `width` | `236` | Content width in pixels (200 to 480) |
 | `compact`, `compactVertical` | `false`, `false` | Compact mode, and rings in a column instead of a row |
-| `show.<item>` | `true` | Show or hide `cpu`, `ram`, `disk`, `wsl`, `copilot`, `gpt`, `claude`, `antigravity`, `openrouter`. Hidden accounts are not even queried |
+| `show.<item>` | `true` | Show or hide `cpu`, `ram`, `battery`, `disk`, `wsl`, `copilot`, `gpt`, `claude`, `antigravity`, `openrouter`. Hidden accounts are not even queried |
 | `copilot.enabled` | `false` | Turn Copilot on |
 | `copilot.source` | `"app"` | Windows: `"app"` = GitHub Copilot app login, `"git"` = git's GitHub login |
 | `antigravity.enabled` | `true` | Turn Antigravity off without unchecking it |
@@ -161,7 +170,8 @@ Test hooks (environment variables):
 | `MW_CFGDIR` | (Windows) use another settings folder, leaving yours untouched |
 | `XDG_CONFIG_HOME` | (Ubuntu) same |
 | `MW_MOCK_AI` | read accounts from a JSON file instead of querying the services, e.g. `scripts/exemplo-contas.json` |
-| `MW_SNAP_TIP` | (Windows, with `-Snapshot`) also save one ring's hover card, e.g. `ai:Antigravity` |
+| `MW_MOCK_BATTERY` | read the battery from a JSON file, e.g. `scripts/exemplo-bateria.json` (charging); `{"present": false}` simulates a desktop |
+| `MW_SNAP_TIP` | (Windows, with `-Snapshot`) also save one ring's hover card, e.g. `ai:Antigravity` or `battery` |
 | `MW_SNAP_MENU` | (Ubuntu, with `--snapshot`) also save the open menu |
 
 File conventions, enforced by `.gitattributes` and checked by the build:

@@ -1,0 +1,12 @@
+{
+  "present": true,
+  "pct": 54,
+  "ac": true,
+  "charging": true,
+  "remainSec": null,
+  "toFullSec": 4200,
+  "watts": 25.3,
+  "nowWh": 18.9,
+  "fullWh": 34.9,
+  "healthPct": 91
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Monitor Widget 1.0 (Ubuntu): CPU, RAM, discos e farol de uso de Copilot / GPT / Claude / Antigravity / OpenRouter.
+# Monitor Widget 1.1 (Ubuntu): CPU, RAM, bateria, discos e farol de uso de Copilot / GPT / Claude / Antigravity / OpenRouter.
 # Uso:  python3 monitor_widget.py                    abre o widget
 #       python3 monitor_widget.py --once             imprime os dados coletados e sai
 #       python3 monitor_widget.py --snapshot a.png   salva uma imagem do widget apos 10 s e sai
@@ -18,13 +18,13 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HOME = os.path.expanduser("~")
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "monitor-widget")
 CFG_PATH = os.path.join(CFG_DIR, "config.json")
 STATUS_PATH = os.path.join(CFG_DIR, "status.json")
 AUTOSTART = os.path.join(HOME, ".config", "autostart", "monitor-widget.desktop")
-SHOW_KEYS = [("cpu", "CPU"), ("ram", "RAM"), ("disk", "Disco"), ("copilot", "Copilot (login do GitHub)"),
+SHOW_KEYS = [("cpu", "CPU"), ("ram", "RAM"), ("battery", "Bateria (se houver)"), ("disk", "Disco"), ("copilot", "Copilot (login do GitHub)"),
              ("gpt", "GPT (Codex)"), ("claude", "Claude (Claude Code)"), ("antigravity", "Antigravity (agy)"),
              ("openrouter", "OpenRouter (OPENROUTER_API_KEY)")]
 DEFAULTS = {
@@ -158,6 +158,138 @@ def mem_gb():
             info[k] = int(v.split()[0])
     total = info["MemTotal"] / 1048576.0
     return total, total - info.get("MemAvailable", 0) / 1048576.0
+
+
+# ---------------------------------------------------------------- bateria
+PS_DIR = "/sys/class/power_supply"
+_bat_rates = []     # (instante, carregando, watts) do ultimo minuto: a leitura instantanea oscila muito
+
+
+def _rd(path, cast=str):
+    try:
+        with open(path) as f:
+            return cast(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def battery_info():
+    """Bateria do equipamento: present, pct, ac, charging, remainSec, toFullSec, watts, nowWh, fullWh, healthPct.
+    Le /sys/class/power_supply; baterias de perifericos (ex.: mouse sem fio) ficam de fora.
+    MW_MOCK_BATTERY=arquivo.json (testes): bateria lida do arquivo."""
+    mock = os.environ.get("MW_MOCK_BATTERY")
+    if mock:
+        with open(mock, encoding="utf-8") as f:
+            return json.load(f)
+    bats, ac = [], None
+    for d in sorted(glob.glob(os.path.join(PS_DIR, "*"))):
+        typ = _rd(os.path.join(d, "type"))
+        if _rd(os.path.join(d, "scope")) == "Device":
+            continue
+        if typ in ("Mains", "USB"):
+            online = _rd(os.path.join(d, "online"), int)
+            if online == 1:
+                ac = True
+            elif online == 0 and ac is None:
+                ac = False
+        elif typ == "Battery" and _rd(os.path.join(d, "present"), int) != 0:
+            bats.append(d)
+    if not bats:
+        return {"present": False}
+    now = full = design = watts = 0.0
+    caps, statuses = [], []
+    for d in bats:
+        def g(n, d=d):
+            return _rd(os.path.join(d, n), float)
+        statuses.append(_rd(os.path.join(d, "status")) or "")
+        if g("capacity") is not None:
+            caps.append(g("capacity"))
+        en, ef, efd, pw = g("energy_now"), g("energy_full"), g("energy_full_design"), g("power_now")
+        if en is None:                          # alguns equipamentos informam carga (uAh) e tensao, nao energia
+            v = (g("voltage_now") or g("voltage_min_design") or 0) / 1e6
+            cn, cf, cfd, cur = g("charge_now"), g("charge_full"), g("charge_full_design"), g("current_now")
+            en = cn * v if cn is not None else None
+            ef = cf * v if cf is not None else None
+            efd = cfd * v if cfd is not None else None
+            pw = abs(cur) * v if cur is not None else None
+        now += (en or 0) / 1e6
+        full += (ef or 0) / 1e6
+        design += (efd or 0) / 1e6
+        watts += abs(pw or 0) / 1e6
+    if len(bats) == 1 and caps:
+        pct = caps[0]
+    elif now and full:
+        pct = 100.0 * now / full
+    else:
+        pct = sum(caps) / len(caps) if caps else None
+    if pct is None:
+        return {"present": False}
+    charging = "Charging" in statuses
+    if ac is None:
+        ac = charging or all(s in ("Full", "Not charging") for s in statuses)
+    t = time.time()
+    _bat_rates[:] = [r for r in _bat_rates if t - r[0] <= 60 and r[1] == charging] + ([(t, charging, watts)] if watts > 0 else [])
+    avg = sum(r[2] for r in _bat_rates) / len(_bat_rates) if _bat_rates else None
+    b = {"present": True, "pct": min(100.0, pct), "ac": bool(ac), "charging": charging, "remainSec": None, "toFullSec": None,
+         "watts": avg, "nowWh": now or None, "fullWh": full or None,
+         "healthPct": min(100.0, 100.0 * full / design) if full and design else None}
+    if avg:
+        if charging and full > now:
+            b["toFullSec"] = 3600.0 * (full - now) / avg
+        elif not ac and now:
+            b["remainSec"] = 3600.0 * now / avg
+    return b
+
+
+def fmt_dur(sec):
+    m = int(round(sec / 60.0))
+    return "%d min" % m if m < 60 else "%dh%02d" % (m // 60, m % 60)
+
+
+def _w(v):
+    return ("%.1f" % v).replace(".", ",")
+
+
+def battery_short(b):
+    """Texto da linha, ex.: "31% · 2h45", "⚡ 54% · 1h10"."""
+    t = "%d%%" % round(b["pct"])
+    if b.get("charging"):
+        t = "⚡ " + t + (" · " + fmt_dur(b["toFullSec"]) if b.get("toFullSec") else "")
+    elif b.get("ac"):
+        t += " · na tomada" if b["pct"] < 99 else ""
+    elif b.get("remainSec"):
+        t += " · " + fmt_dur(b["remainSec"])
+    return t
+
+
+def battery_lines(b):
+    """Texto do balao: tempo estimado, potencia, carga em Wh e saude."""
+    out = []
+    if b.get("charging"):
+        out.append("Carregando · cheia em ~" + fmt_dur(b["toFullSec"]) if b.get("toFullSec") else "Carregando · calculando o tempo…")
+        if b.get("toFullSec") and b["pct"] >= 80:
+            out.append("perto do fim a carga fica mais lenta")
+        if b.get("watts"):
+            out.append("potência de carga: %s W" % _w(b["watts"]))
+    elif b.get("ac"):
+        if b["pct"] >= 99:
+            out.append("Na tomada · carregada")
+        else:
+            out += ["Na tomada · sem carregar", "limite de carga do fabricante (ex.: modo conservação)"]
+    else:
+        out.append("Na bateria · restam ~" + fmt_dur(b["remainSec"]) if b.get("remainSec") else "Na bateria · calculando o tempo…")
+        if b.get("watts"):
+            out.append("consumo atual: %s W" % _w(b["watts"]))
+    if b.get("nowWh") and b.get("fullWh"):
+        out.append("%s de %s Wh" % (_w(b["nowWh"]), _w(b["fullWh"])))
+    if b.get("healthPct"):
+        out.append("saúde: %d%% da capacidade original" % round(b["healthPct"]))
+    return out
+
+
+def battery_color(pct):
+    """Farol invertido: pouca carga e que e ruim."""
+    return "#F87171" if pct <= 15 else "#FBBF24" if pct <= 30 else "#34D399"
 
 
 _REAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "ntfs", "ntfs3", "fuseblk", "vfat", "exfat"}
@@ -806,6 +938,9 @@ progressbar progress { min-height: %(bar)s; background-image: none; background-c
 progressbar.warn progress { background-color: #FBBF24; }
 progressbar.bad progress { background-color: #F87171; }
 progressbar.info progress { background-color: #60A5FA; }
+@keyframes mwglow { from { background-position: -45%% 0; } to { background-position: 145%% 0; } }
+progressbar.charging progress { background-image: linear-gradient(to right, rgba(255,255,255,0), rgba(255,255,255,0.6), rgba(255,255,255,0));
+  background-size: 30%% 100%%; background-repeat: no-repeat; animation: mwglow 1.8s linear infinite; }
 separator.line { background-color: rgba(255,255,255,0.13); min-height: 1px; margin: %(sep)s 0 %(sep2)s 0; }
 menu { background-color: #23262E; border: 1px solid rgba(255,255,255,0.15); padding: 4px 0; }
 menuitem { padding: %(mi)s; }
@@ -930,7 +1065,7 @@ def run_gui(cfg, snapshot=None):
 
     def set_bar(bar, pct, cls=None):
         ctx = bar.get_style_context()
-        for c in ("warn", "bad", "info"):
+        for c in ("warn", "bad", "info", "charging"):
             ctx.remove_class(c)
         c = cls if cls is not None else level(pct)[1]
         if c:
@@ -939,9 +1074,11 @@ def run_gui(cfg, snapshot=None):
 
     cpu_row, _n, cpu_bar, cpu_val = metric_row("CPU")
     mem_row, _n, mem_bar, mem_val = metric_row("RAM")
+    bat_row, _n, bat_bar, bat_val = metric_row("BAT")
     base_sized = len(sized)
     box.pack_start(cpu_row, False, False, 0)
     box.pack_start(mem_row, False, False, 0)
+    box.pack_start(bat_row, False, False, 0)
     disk_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     disk_box.set_no_show_all(True)
     box.pack_start(disk_box, False, False, 0)
@@ -1072,6 +1209,32 @@ def run_gui(cfg, snapshot=None):
     # ---------------------------------------------------------- modo compacto: um anel por item
     sysv = {"cpu": 0.0, "used": 0.0, "total": 1.0, "mp": 0.0}
     order = [""]
+    bat = [None]
+
+    def update_battery():
+        # bateria: so aparece em equipamento que tem uma; o brilho na barra e animacao CSS do GTK
+        b = None
+        if shown(cfg, "battery"):
+            try:
+                b = battery_info()
+            except Exception:
+                b = None
+        if not b or not b.get("present"):
+            bat[0] = None
+            if bat_row.get_visible():
+                bat_row.set_visible(False)
+                win.resize(1, 1)
+            return
+        bat[0] = b
+        cls = {"#F87171": "bad", "#FBBF24": "warn"}.get(battery_color(b["pct"]), "")
+        set_bar(bat_bar, b["pct"], cls)
+        if b.get("charging"):
+            bat_bar.get_style_context().add_class("charging")
+        bat_val.set_text(battery_short(b))
+        bat_row.set_tooltip_text("\n".join(battery_lines(b)))
+        if not bat_row.get_visible():
+            bat_row.set_visible(True)
+            win.resize(1, 1)
     short = {"Copilot": "Copilot", "GPT": "GPT", "Claude": "Claude", "Antigravity": "Antigr.", "OpenRouter": "OpenR."}
 
     def hex_rgb(h):
@@ -1089,6 +1252,34 @@ def run_gui(cfg, snapshot=None):
         cr.set_source_rgb(*hex_rgb("#2E333D"))
         cr.arc(cx, cy, r, 0, 2 * math.pi)
         cr.stroke()
+        if rg.get("charging") and rg.get("pct") is not None:
+            # bateria carregando: "liquido" enche o interior ate a altura da carga, com um brilho subindo em loop
+            ri = r - t / 2.0 - 1 * s
+            lv = 2 * ri * max(0.1, min(1.0, rg["pct"] / 100.0))
+            bottom = cy + ri
+            cr.save()
+            cr.arc(cx, cy, ri, 0, 2 * math.pi)
+            cr.clip()
+            cr.rectangle(cx - ri, bottom - lv, 2 * ri, lv)
+            cr.clip()
+            cr.set_source_rgba(52 / 255.0, 211 / 255.0, 153 / 255.0, 0.30)
+            cr.paint()
+            try:
+                import cairo
+                bh = 9 * s
+                ph = (time.time() % 1.8) / 1.8
+                y0 = bottom - ph * (lv + bh)
+                gr = cairo.LinearGradient(0, y0, 0, y0 + bh)
+                gr.add_color_stop_rgba(0, 52 / 255.0, 211 / 255.0, 153 / 255.0, 0)
+                gr.add_color_stop_rgba(0.5, 52 / 255.0, 211 / 255.0, 153 / 255.0, 0.6)
+                gr.add_color_stop_rgba(1, 52 / 255.0, 211 / 255.0, 153 / 255.0, 0)
+                cr.set_source(gr)
+                cr.rectangle(cx - ri, y0, 2 * ri, bh)
+                cr.fill()
+            except Exception:
+                pass
+            cr.restore()
+            cr.set_line_width(t)
         p = rg.get("pct")
         if p is not None and p > 0.5:
             p = min(100.0, p)
@@ -1129,8 +1320,23 @@ def run_gui(cfg, snapshot=None):
         rg.update(cell=cell, area=area, num=num, name=name)
         return rg
 
+    anim = [False]
+
+    def animate():
+        # redesenha o anel da bateria a cada 80 ms, so enquanto carrega e o modo compacto esta na tela
+        rg = rings.get("battery")
+        if rg and rg.get("charging") and cfg.get("compact") and has_cairo:
+            rg["area"].queue_draw()
+            return True
+        anim[0] = False
+        return False
+
     def set_ring(rg, it):
         rg["pct"], rg["color"] = it["pct"], it["color"]
+        rg["charging"] = bool(it.get("charging"))
+        if rg["charging"] and has_cairo and not anim[0]:
+            anim[0] = True
+            GLib.timeout_add(80, animate)
         rg["area"].queue_draw()
         if not has_cairo:
             actx = rg["area"].get_style_context()
@@ -1174,6 +1380,11 @@ def run_gui(cfg, snapshot=None):
         if shown(cfg, "ram"):
             items.append({"key": "ram", "label": "RAM", "pct": sysv["mp"], "color": level(sysv["mp"])[0], "title": "RAM",
                           "lines": [("%.1f de %.0f GB em uso" % (sysv["used"], sysv["total"])).replace(".", ",", 1)]})
+        b = bat[0]
+        if b:
+            items.append({"key": "battery", "label": "⚡Bat." if b.get("charging") else "Bat.", "pct": float(b["pct"]),
+                          "color": battery_color(b["pct"]), "title": "Bateria", "lines": battery_lines(b),
+                          "charging": bool(b.get("charging"))})
         if shown(cfg, "disk"):
             for mnt, tot, used, free, p in disk_info:
                 items.append({"key": "disk:" + mnt, "label": mnt if len(mnt) <= 7 else os.path.basename(mnt)[:7] or mnt[:7],
@@ -1295,6 +1506,7 @@ def run_gui(cfg, snapshot=None):
             set_bar(mem_bar, 100.0 * used / total)
             mem_val.set_text(("%.1f/%.0f GB" % (used, total)).replace(".", ","))
             sysv.update(cpu=c, used=used, total=total, mp=100.0 * used / total)
+            update_battery()
             ticks[0] += 1
             if ticks[0] % 10 == 0:
                 update_disks()
@@ -1509,6 +1721,7 @@ def main():
         total, used = mem_gb()
         print(json.dumps({"cpu": round(cpu_percent()), "ram_gb": [round(used, 1), round(total, 1)],
                           "disks": [{"mount": m, "total_gb": round(t), "used_gb": round(u)} for m, t, u, _f in disks()],
+                          "battery": battery_info(),
                           "ai": all_ai_usage(cfg, {})}, ensure_ascii=False, indent=2))
         return 0
     snap = sys.argv[sys.argv.index("--snapshot") + 1] if "--snapshot" in sys.argv else None

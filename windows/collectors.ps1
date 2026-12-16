@@ -41,6 +41,102 @@ function Get-WslInfo {
     return @{ running = $true; distros = $names }
 }
 
+# ---------------------------------------------------------------- Bateria
+# Estado rapido (percentual, tomada, carregando e a estimativa de duracao do proprio Windows) vem de
+# GetSystemPowerStatus. Potencia e capacidade, para o balao, vem da WMI root\wmi (sem administrador).
+if (-not ('PowerApi' -as [type])) {
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class PowerApi {
+  [StructLayout(LayoutKind.Sequential)] struct SPS { public byte AC; public byte Flag; public byte Pct; public byte Saver; public int Life; public int FullLife; }
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SPS s);
+  // ac (0 fora, 1 na tomada, 255 desconhecido), flag (8 carregando, 128 sem bateria, 255 desconhecido),
+  // percentual (255 desconhecido), segundos restantes estimados pelo Windows (-1 desconhecido)
+  public static int[] Get() { SPS s; if (!GetSystemPowerStatus(out s)) return null; return new int[] { s.AC, s.Flag, s.Pct, s.Life }; }
+}
+'@
+}
+
+function Format-Dur([double]$sec) {
+    $m = [int][math]::Round($sec / 60)
+    if ($m -lt 60) { return "$m min" }
+    return '{0}h{1:00}' -f [int][math]::Floor($m / 60), ($m % 60)
+}
+function Format-Watt([double]$v) { $v.ToString('0.0', [cultureinfo]'pt-BR') }
+
+# Devolve present, pct, ac, charging, remainSec, toFullSec, watts, nowWh, fullWh, healthPct.
+# -Quick: so o estado rapido (a janela chama a cada 2 s). Sem -Quick tambem le potencia e capacidade,
+# com a potencia em media do ultimo minuto (a leitura instantanea oscila muito).
+# MW_MOCK_BATTERY=arquivo.json (testes): bateria lida do arquivo.
+function Get-BatteryInfo([switch]$Quick) {
+    if ($env:MW_MOCK_BATTERY) {
+        $m = Get-Content $env:MW_MOCK_BATTERY -Raw -Encoding UTF8 | ConvertFrom-Json; $h = @{}
+        foreach ($p in $m.PSObject.Properties) { $h[$p.Name] = $p.Value }
+        return $h
+    }
+    $s = [PowerApi]::Get()
+    if (-not $s -or ($s[1] -band 128) -or $s[1] -eq 255 -or $s[2] -gt 100) { return @{ present = $false } }
+    $b = @{ present = $true; pct = [double]$s[2]; ac = ($s[0] -eq 1); charging = [bool]($s[1] -band 8)
+            remainSec = $null; toFullSec = $null; watts = $null; nowWh = $null; fullWh = $null; healthPct = $null }
+    if (-not $b.ac -and $s[3] -gt 0) { $b.remainSec = [double]$s[3] }
+    if ($Quick) { return $b }
+
+    try {
+        $st = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus -ErrorAction Stop)
+        $now = [double]($st | Measure-Object RemainingCapacity -Sum).Sum
+        if ($now -gt 0) { $b.nowWh = $now / 1000 }
+        $rate = [double]$(if ($b.charging) { ($st | Measure-Object ChargeRate -Sum).Sum } else { ($st | Measure-Object DischargeRate -Sum).Sum })
+        $t = [datetime]::UtcNow
+        # pscustomobject (e nao hashtable): o Measure-Object do Windows PowerShell 5.1 nao le chaves de hashtable
+        $global:MwBatRates = @(@($global:MwBatRates) | Where-Object { $_ -and ($t - $_.t).TotalSeconds -le 60 -and $_.c -eq $b.charging }) + @([pscustomobject]@{ t = $t; c = $b.charging; r = $rate })
+        $avg = (@($global:MwBatRates) | Where-Object { $_.r -gt 0 } | Measure-Object r -Average).Average
+        if ($avg -gt 0) { $b.watts = $avg / 1000 }
+    } catch {}
+    try {
+        $full = [double](@(Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop) | Measure-Object FullChargedCapacity -Sum).Sum
+        if ($full -gt 0) { $b.fullWh = $full / 1000 }
+    } catch {}
+    # capacidade de fabrica: nem todo equipamento informa; tenta uma vez so
+    if ($null -eq $global:MwBatDesign) {
+        $global:MwBatDesign = 0.0
+        try { $global:MwBatDesign = [double](@(Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop) | Measure-Object DesignedCapacity -Sum).Sum } catch {}
+    }
+    if ($global:MwBatDesign -gt 0 -and $b.fullWh) { $b.healthPct = [math]::Min(100.0, 100 * $b.fullWh * 1000 / $global:MwBatDesign) }
+    if ($b.charging -and $b.watts -and $b.fullWh -and $b.nowWh -and $b.fullWh -gt $b.nowWh) { $b.toFullSec = 3600 * ($b.fullWh - $b.nowWh) / $b.watts }
+    return $b
+}
+
+# Texto curto da linha (ex.: "31% · 2h45", "⚡ 54% · 1h10") e texto do balao.
+function Get-BatteryShort($b) {
+    $t = '{0:0}%' -f [double]$b.pct
+    if ($b.charging) { $t = '⚡ ' + $t; if ($b.toFullSec) { $t += ' · ' + (Format-Dur $b.toFullSec) } }
+    elseif ($b.ac) { if ([double]$b.pct -lt 99) { $t += ' · na tomada' } }
+    elseif ($b.remainSec) { $t += ' · ' + (Format-Dur $b.remainSec) }
+    return $t
+}
+function Get-BatteryLines($b) {
+    $lines = @()
+    if ($b.charging) {
+        $lines += $(if ($b.toFullSec) { 'Carregando · cheia em ~' + (Format-Dur $b.toFullSec) } else { 'Carregando · calculando o tempo…' })
+        if ($b.toFullSec -and [double]$b.pct -ge 80) { $lines += 'perto do fim a carga fica mais lenta' }
+        if ($b.watts) { $lines += 'potência de carga: ' + (Format-Watt $b.watts) + ' W' }
+    } elseif ($b.ac) {
+        if ([double]$b.pct -ge 99) { $lines += 'Na tomada · carregada' }
+        else { $lines += 'Na tomada · sem carregar'; $lines += 'limite de carga do fabricante (ex.: modo conservação)' }
+    } else {
+        $lines += $(if ($b.remainSec) { 'Na bateria · restam ~' + (Format-Dur $b.remainSec) } else { 'Na bateria · calculando o tempo…' })
+        if ($b.watts) { $lines += 'consumo atual: ' + (Format-Watt $b.watts) + ' W' }
+    }
+    if ($b.nowWh -and $b.fullWh) { $lines += (Format-Watt $b.nowWh) + ' de ' + (Format-Watt $b.fullWh) + ' Wh' }
+    if ($b.healthPct) { $lines += 'saúde: {0:0}% da capacidade original' -f [double]$b.healthPct }
+    return $lines
+}
+function Get-BatteryColor($pct) {
+    if ([double]$pct -le 15) { return '#F87171' }
+    if ([double]$pct -le 30) { return '#FBBF24' }
+    return '#34D399'
+}
+
 # ---------------------------------------------------------------- GPT (Codex / ChatGPT)
 function Get-CodexUsage($cfg) {
     $row = New-Row 'GPT'

@@ -1,7 +1,9 @@
-MONITOR WIDGET 1.0 - UBUNTU
+MONITOR WIDGET 1.1 - UBUNTU
 ===========================
 Janela pequena, sempre no topo, no canto superior esquerdo da tela, com:
   - CPU e RAM da máquina e espaço usado em cada disco montado (/, /home ...)
+  - bateria, em notebook: percentual, efeito de carga na tomada e tempo
+    estimado (até carregar ou até acabar)
   - farol de uso do Copilot, GPT, Claude, Antigravity e OpenRouter, com limite
     e hora da renovação
 
@@ -31,7 +33,7 @@ USAR
       Modo compacto        troca a janela por uma fileira de anéis (veja abaixo)
       A+ / A−              aumenta ou diminui fonte e elementos (80% a 200%)
       Mais larga/estreita  muda a largura da janela
-      Mostrar              escolhe o que aparece: CPU, RAM, Disco, Copilot,
+      Mostrar              escolhe o que aparece: CPU, RAM, Bateria, Disco, Copilot,
                            GPT, Claude, Antigravity, OpenRouter (o que estiver
                            desmarcado nem é consultado)
       e também: sempre no topo, iniciar com o sistema, atualizar contas,
@@ -44,6 +46,13 @@ USAR
     "Compacto na vertical" empilha os anéis em coluna.
   - Farol: verde abaixo de 60%, amarelo a partir de 60%, vermelho a partir de 85%
     (ajustável em yellowAt / redAt no config.json).
+  - Bateria (só em notebook): linha BAT e anel "Bat." com o percentual, lidos de
+    /sys/class/power_supply. Na tomada carregando aparece um raio e um brilho
+    animado (no anel, o interior enche até a altura da carga; precisa do
+    python3-gi-cairo). Passe o mouse para ver o tempo estimado até carregar ou
+    até acabar (pela potência média do último minuto), os watts e a carga em
+    Wh. Cor: vermelho até 15%, amarelo até 30%. "Na tomada · sem carregar"
+    abaixo de 100% costuma ser o limite de carga do fabricante.
   - Configuração: ~/.config/monitor-widget/config.json
   - Se a posição salva ficar fora da tela (ex.: monitor desconectado), o widget
     vai para o canto superior esquerdo e volta quando o monitor reaparecer.

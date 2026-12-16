@@ -3,7 +3,7 @@
 param([switch]$Startup, [switch]$NoLaunch, [switch]$Uninstall)
 
 $ErrorActionPreference = 'Stop'
-$version = '1.0.0'
+$version = '1.1.0'
 $src = $PSScriptRoot
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\MonitorWidget'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Monitor Widget.lnk'
