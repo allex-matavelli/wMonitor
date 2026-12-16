@@ -186,7 +186,14 @@ function Get-ClaudeUsage($cfg, $cache) {
     $row.lines += ('7 dias: {0} tok' -f (Format-Tok $week))
     if ($row.failed) { $row.lines += 'uso oficial sem resposta — tentando de novo' }
     if ($expired) { $row.lines += 'login expirado — abra o Claude Code (claude)' }
-    elseif (-not ($o -and $o.accessToken)) { $row.lines += 'sem login — rode: claude auth login' }
+    elseif (-not ($o -and $o.accessToken)) {
+        # o Claude Code apaga os tokens e marca loginEnded quando o login acaba
+        # (time_limit = prazo maximo do login atingido; nao da para renovar sozinho)
+        $ended = if ($o) { [string]$o.loginEnded } else { '' }
+        if ($ended -eq 'time_limit') { $row.lines += 'login venceu (prazo máximo) — rode: claude auth login' }
+        elseif ($ended) { $row.lines += 'login encerrado — rode: claude auth login' }
+        else { $row.lines += 'sem login — rode: claude auth login' }
+    }
     return $row
 }
 

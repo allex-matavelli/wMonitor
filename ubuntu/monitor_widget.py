@@ -375,7 +375,15 @@ def claude_usage(cfg, cache):
     if expired:
         row["lines"].append("login expirado — abra o Claude Code (claude)")
     elif not o.get("accessToken"):
-        row["lines"].append("sem login — rode: claude auth login")
+        # o Claude Code apaga os tokens e marca loginEnded quando o login acaba
+        # (time_limit = prazo maximo do login atingido; nao da para renovar sozinho)
+        ended = o.get("loginEnded")
+        if ended == "time_limit":
+            row["lines"].append("login venceu (prazo máximo) — rode: claude auth login")
+        elif ended:
+            row["lines"].append("login encerrado — rode: claude auth login")
+        else:
+            row["lines"].append("sem login — rode: claude auth login")
     return row
 
 

@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Melhorado
+- Claude: quando o login do Claude Code atinge o prazo máximo e é encerrado, o widget diz "login venceu (prazo máximo) — rode: claude auth login" em vez de "sem login".
+
 ## [1.0.0] - 2026-12-02
 
 Primeira versão pública.
