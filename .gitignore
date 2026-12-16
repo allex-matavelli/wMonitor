@@ -1,0 +1,32 @@
+# Zips gerados por scripts/build.ps1 (vão para as Releases do GitHub, não para o git)
+dist/
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Arquivos do widget criados em tempo de execução (podem conter dados de conta)
+config.json
+status.json
+lock
+
+# Imagens geradas pelos testes (-Snapshot / --snapshot); as do README ficam em docs/img/
+*.png.txt
+*.png.tip.png
+snap-*.png
+
+# Segredos e logs
+.env
+*.key
+*.pem
+*.log
+
+# Editores e sistema
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store

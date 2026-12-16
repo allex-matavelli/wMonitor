@@ -1,0 +1,20 @@
+# Padrão: o git decide e normaliza para LF no repositório
+* text=auto
+
+# Windows: CRLF na cópia de trabalho (os .ps1 e .txt também levam BOM UTF-8, que o git preserva)
+windows/*.ps1  text eol=crlf
+windows/*.cmd  text eol=crlf
+windows/*.txt  text eol=crlf
+scripts/*.ps1  text eol=crlf
+
+# Ubuntu: LF sempre (o instalar.sh quebra com CRLF)
+ubuntu/*.py    text eol=lf
+ubuntu/*.sh    text eol=lf
+ubuntu/*.txt   text eol=lf
+
+*.md           text eol=lf
+*.json         text eol=lf
+
+# Binários
+*.png  binary
+*.zip  binary

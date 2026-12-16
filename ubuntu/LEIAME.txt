@@ -1,0 +1,114 @@
+MONITOR WIDGET 1.0 - UBUNTU
+===========================
+Janela pequena, sempre no topo, no canto superior esquerdo da tela, com:
+  - CPU e RAM da máquina e espaço usado em cada disco montado (/, /home ...)
+  - farol de uso do Copilot, GPT, Claude, Antigravity e OpenRouter, com limite
+    e hora da renovação
+
+ATUALIZAR
+---------
+  Rode o instalar.sh da versão nova: as configurações são mantidas.
+  Projeto, novas versões e dúvidas: https://github.com/allex-matavelli/wMonitor
+
+INSTALAR
+--------
+1. Requisitos: Ubuntu com área de trabalho, Python 3 e GTK 3 para Python:
+       sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0
+   (sem o python3-gi-cairo o modo compacto mostra o anel inteiro na cor do
+   farol, em vez de proporcional ao uso)
+   Para o Antigravity, também: sudo apt install libsecret-tools
+   Para ler o Copilot CLI no chaveiro: gir1.2-secret-1 (já vem no Ubuntu com
+   área de trabalho; se faltar, sudo apt install gir1.2-secret-1)
+2. Extraia o zip e, na pasta extraída, rode:
+       bash instalar.sh
+   O instalador copia o widget para ~/.local/share/monitor-widget, pergunta se
+   ele deve iniciar com o sistema e abre o widget.
+
+USAR
+----
+  - Arrastar: move o widget.
+  - Botão "•••" no rodapé (ou botão direito em qualquer ponto) abre o menu:
+      Modo compacto        troca a janela por uma fileira de anéis (veja abaixo)
+      A+ / A−              aumenta ou diminui fonte e elementos (80% a 200%)
+      Mais larga/estreita  muda a largura da janela
+      Mostrar              escolhe o que aparece: CPU, RAM, Disco, Copilot,
+                           GPT, Claude, Antigravity, OpenRouter (o que estiver
+                           desmarcado nem é consultado)
+      e também: sempre no topo, iniciar com o sistema, atualizar contas,
+      voltar ao canto, abrir config.json, fechar o widget.
+    Tudo fica salvo e vale na próxima vez que o widget abrir.
+  - Modo compacto (para quem trabalha com uma tela só): cada item vira um anel
+    com o percentual no centro e a cor do farol. Passe o mouse num anel para ver
+    os detalhes (janelas de 5h e semanal, renovação, limites do Antigravity).
+    Duplo clique no widget, ou o menu "•••", volta para a visão completa.
+    "Compacto na vertical" empilha os anéis em coluna.
+  - Farol: verde abaixo de 60%, amarelo a partir de 60%, vermelho a partir de 85%
+    (ajustável em yellowAt / redAt no config.json).
+  - Configuração: ~/.config/monitor-widget/config.json
+  - Se a posição salva ficar fora da tela (ex.: monitor desconectado), o widget
+    vai para o canto superior esquerdo e volta quando o monitor reaparecer.
+  - Para testar sem abrir a janela:
+       python3 ~/.local/share/monitor-widget/monitor_widget.py --once
+
+CONTAS: DE ONDE VÊM OS DADOS
+----------------------------
+Cada pessoa vê as contas logadas na própria máquina. Nenhum token fica nos
+arquivos do widget; eles são lidos em memória e enviados só ao próprio serviço.
+
+  GPT      Login do Codex com conta ChatGPT (~/.codex/auth.json). Mostra as
+           janelas de 5h e semanal. Se o login expirar, abra o Codex.
+  Claude   Login do Claude Code (~/.claude/.credentials.json): uso oficial de
+           5h e da semana. Quando o login vence, o widget pede ao próprio
+           Claude Code para renová-lo ("claude auth status"). Sem login, mostra
+           só os tokens das transcrições locais, sem percentual (para ter farol
+           nesse caso, informe "claude": { "blockTokenLimit": N } no config.json).
+  Copilot  Vem DESLIGADO. Ligue pelo menu: Mostrar > Copilot. Procura o login
+           nesta ordem:
+             1. Copilot CLI (comando "copilot"), conta usada por último nele.
+                O token fica no chaveiro do sistema (Ubuntu com área de
+                trabalho) ou em ~/.copilot/config.json (sem chaveiro, ex.: WSL).
+                O widget lê o chaveiro sem pedir senha; ele abre junto com o
+                login na sessão.
+             2. Arquivos do Copilot dos editores (~/.config/github-copilot).
+             3. "gh auth token".
+             4. Credencial do GitHub guardada pelo git.
+           Apareceu outra conta do GitHub? Faça login no
+           Copilot CLI com a conta certa ("copilot", depois /login).
+           Se aparecer "o token do chaveiro não pôde ser lido": instale
+           gir1.2-secret-1 e confira se o chaveiro "Login" está desbloqueado
+           no app Senhas e Chaves (Seahorse).
+  Antigravity  Login do Antigravity CLI (agy), lido do chaveiro do sistema com
+           "secret-tool". Só aparece se houver esse login. Mostra dois limites
+           separados:
+             Google (Gemini)        cota dos modelos do Google, com a renovação;
+                                    se algum já foi usado, mostra o mais consumido.
+             Claude/GPT (terceiros) limite compartilhado pelos modelos de outras
+                                    empresas: janela de 5h e janela semanal.
+           Quando o login vence, o widget roda "agy models" para o próprio CLI
+           renová-lo.
+  OpenRouter  Chave de API na variável OPENROUTER_API_KEY. Como programas
+           abertos pelo menu do sistema não leem o ~/.bashrc, o widget também
+           procura a linha OPENROUTER_API_KEY=... em ~/.profile, ~/.bashrc,
+           ~/.zshrc e ~/.config/environment.d/*.conf. Sem chave, a linha não
+           aparece. Mostra o limite de gasto da chave (ou o orçamento da conta),
+           o gasto de hoje, da semana e do mês, e a cota diária de modelos
+           gratuitos. O saldo de créditos só aparece com chave de gerenciamento.
+
+Diagnóstico: a última consulta fica em ~/.config/monitor-widget/status.json.
+
+AVISOS
+------
+  - Copilot, GPT, Claude e Antigravity são consultados por endpoints internos,
+    não documentados, que podem mudar sem aviso. O OpenRouter usa a API pública.
+  - Este projeto não é afiliado a GitHub, OpenAI, Anthropic, Google nem
+    OpenRouter.
+  - O widget lê logins locais. Em máquina corporativa, confirme com a área de
+    segurança antes de usar ou distribuir.
+  - No GNOME com Wayland o widget roda via XWayland, porque o Wayland não deixa
+    uma janela se posicionar nem ficar sempre no topo. Se ele não ficar por cima
+    das outras janelas, use Alt+Espaço (ou Super+botão direito) > "Sempre no topo".
+
+DESINSTALAR
+-----------
+Menu > desmarque "Iniciar com o sistema" > Fechar o widget. Depois:
+    rm -rf ~/.local/share/monitor-widget ~/.config/monitor-widget

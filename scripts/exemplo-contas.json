@@ -1,0 +1,25 @@
+{
+  "at": "2026-12-02 09:41:00",
+  "rows": [
+    {
+      "name": "Copilot", "plan": "business", "pct": 42.0, "alert": false, "failed": false,
+      "lines": ["conta: usuario-exemplo", "premium: 42% · restam 174/300", "ilimitado: chat, completions", "renova qui. 21:00 (em 29d)"]
+    },
+    {
+      "name": "GPT", "plan": "plus", "pct": 72.0, "alert": false, "failed": false,
+      "lines": ["5h: 72% · renova 11:20 (em 1h39)", "semana: 35% · renova seg. 08:00 (em 4d22h)"]
+    },
+    {
+      "name": "Claude", "plan": "pro", "pct": 91.0, "alert": false, "failed": false,
+      "lines": ["5h: 91% · renova 10:05 (em 24min)", "semana: 48% · renova qui. 17:00 (em 2d7h)"]
+    },
+    {
+      "name": "Antigravity", "plan": "AI Pro", "pct": 12.0, "alert": false, "failed": false,
+      "lines": ["Google (Gemini)", "  uso: 12% · renova 14:41 (em 5h)", "Claude/GPT (terceiros)", "  5h: 4% · renova 14:41 (em 5h)", "  semana: 9% · renova ter. 09:41 (em 6d)"]
+    },
+    {
+      "name": "OpenRouter", "plan": "pago", "pct": 18.0, "alert": false, "failed": false,
+      "lines": ["limite da chave: $1,80 de $10,00 · renova mensal", "hoje $0,12 · semana $0,64 · mês $1,80"]
+    }
+  ]
+}

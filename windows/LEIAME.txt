@@ -1,0 +1,104 @@
+﻿MONITOR WIDGET 1.0 - WINDOWS
+============================
+Janela pequena, sempre no topo, no canto superior esquerdo da tela, com:
+  - CPU e RAM da máquina e espaço usado em cada disco fixo (C:, D: ...)
+  - memória do WSL (só aparece quando o WSL está rodando)
+  - farol de uso do Copilot, GPT, Claude, Antigravity e OpenRouter, com limite
+    e hora da renovação
+
+ATUALIZAR
+---------
+  Rode o instalar.cmd da versão nova por cima da antiga: as configurações são
+  mantidas.
+  Projeto, novas versões e dúvidas: https://github.com/allex-matavelli/wMonitor
+
+INSTALAR
+--------
+1. Extraia o zip inteiro para qualquer pasta (não rode de dentro do zip).
+2. Dê dois cliques em instalar.cmd e responda se o widget deve iniciar com
+   o Windows.
+
+  - Funciona em Windows 10 e 11 sem instalar mais nada: usa o PowerShell que
+    já vem no Windows (ou o PowerShell 7, se estiver instalado).
+  - Não precisa de administrador. Instala só para o seu usuário, em
+    %LOCALAPPDATA%\Programs\MonitorWidget. Depois de instalar, a pasta
+    extraída pode ser apagada.
+  - Instalação silenciosa: instalar.cmd /S
+
+USAR
+----
+  - Arrastar: move o widget.
+  - Botão "•••" no rodapé (ou botão direito em qualquer ponto) abre o menu:
+      Modo compacto     troca a janela por uma fileira de anéis (veja abaixo)
+      A+ / A−           aumenta ou diminui fonte e elementos (80% a 200%)
+      Mais larga/estreita  muda a largura da janela
+      Mostrar           escolhe o que aparece: CPU, RAM, Disco, WSL, Copilot,
+                        GPT, Claude, Antigravity, OpenRouter (o que estiver
+                        desmarcado nem é consultado)
+      e também: sempre no topo, iniciar com o Windows, atualizar contas,
+      voltar ao canto, abrir config.json, fechar o widget.
+    Tudo fica salvo e vale na próxima vez que o widget abrir.
+  - Modo compacto (para quem trabalha com uma tela só): cada item vira um anel
+    com o percentual no centro e a cor do farol. Passe o mouse num anel para ver
+    os detalhes (janelas de 5h e semanal, renovação, limites do Antigravity).
+    Duplo clique no widget, ou o menu "•••", volta para a visão completa.
+    "Compacto na vertical" empilha os anéis em coluna.
+  - Para abrir de novo depois de sair: Menu Iniciar > Monitor Widget.
+  - Farol: verde abaixo de 60%, amarelo a partir de 60%, vermelho a partir de 85%
+    (ajustável em yellowAt / redAt no config.json).
+  - Configuração: %APPDATA%\MonitorWidget\config.json. Depois de editar, feche o
+    widget (menu "•••" > Fechar o widget) e abra de novo.
+
+CONTAS: DE ONDE VÊM OS DADOS
+----------------------------
+Cada pessoa vê as contas logadas na própria máquina. Nenhum token fica nos
+arquivos do widget; eles são lidos em memória e enviados só ao próprio serviço.
+
+  GPT      Login do Codex (app ou CLI) com conta ChatGPT. Mostra as janelas de
+           5h e semanal. Se o login expirar, abra o Codex.
+  Claude   Login do Claude Code CLI: uso oficial de 5h e da semana. Quando o
+           login vence, o widget pede ao próprio Claude Code para renová-lo
+           (comando "claude auth status"). Sem login, mostra só os tokens das
+           transcrições locais, sem percentual (para ter farol nesse caso,
+           informe "claude": { "blockTokenLimit": N } no config.json).
+  Copilot  Vem DESLIGADO. Ligue pelo menu: "•••" > Mostrar > Copilot.
+           Usa a conta logada no app GitHub Copilot (lida do Gerenciador de
+           Credenciais do Windows). Para usar a conta do GitHub guardada pelo git,
+           troque "source" para "git" no config.json.
+  Antigravity  Login do Antigravity CLI (agy). Só aparece se houver esse login.
+           Mostra os dois limites separados:
+             Google (Gemini)        cota dos modelos do Google, com a renovação;
+                                    se algum já foi usado, mostra o mais consumido.
+             Claude/GPT (terceiros) limite compartilhado pelos modelos de outras
+                                    empresas: janela de 5h e janela semanal
+                                    (a semanal depende do plano, ex.: AI Pro).
+           O farol usa o maior dos percentuais. Quando o login vence, o widget
+           roda "agy models" para o próprio CLI renová-lo. Para esconder:
+           menu > Mostrar > Antigravity.
+  OpenRouter  Lê a chave de API da variável de ambiente OPENROUTER_API_KEY
+           (do usuário). Sem a variável, a linha não aparece. Mostra o limite
+           de gasto da chave (ou o orçamento da conta), o gasto de hoje, da
+           semana e do mês, e a cota diária de modelos gratuitos. O saldo de
+           créditos só aparece com chave de gerenciamento (management key).
+           Para criar a variável: Configurações > Sistema > Sobre >
+           Configurações avançadas do sistema > Variáveis de Ambiente.
+
+Diagnóstico: a última consulta fica em %APPDATA%\MonitorWidget\status.json.
+
+AVISOS
+------
+  - Copilot, GPT, Claude e Antigravity são consultados por endpoints internos,
+    não documentados, que podem mudar sem aviso. O OpenRouter usa a API pública.
+  - Este projeto não é afiliado a GitHub, OpenAI, Anthropic, Google nem
+    OpenRouter.
+  - O widget lê logins locais. Em máquina corporativa, confirme com a área de
+    segurança antes de usar ou distribuir.
+  - Se a instalação falhar falando em "política de execução", a máquina só
+    aceita scripts assinados (AllSigned). Nesse caso é preciso falar com a TI.
+  - Ao iniciar, uma janela preta pode piscar por um instante.
+  - Consome entre 100 e 180 MB de RAM.
+
+DESINSTALAR
+-----------
+Configurações > Aplicativos > Aplicativos instalados > Monitor Widget > Desinstalar
+(ou rode desinstalar.cmd em %LOCALAPPDATA%\Programs\MonitorWidget).
